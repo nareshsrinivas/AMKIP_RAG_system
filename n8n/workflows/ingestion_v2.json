@@ -1,0 +1,396 @@
+{
+    "name": "AMKIP Ingestion V2 (FIXED)",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "amkip-ingest-v2",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "id": "webhook-trigger",
+            "name": "Webhook Trigger",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "webhookId": "amkip-ingestion-v2"
+        },
+        {
+            "parameters": {
+                "functionCode": "// Extract input data\nconst input = items[0].json;\nconst url = input.url || input.body?.url || (input.body && input.body.url);\n\n// Classify the input type\nlet sourceType = 'unknown';\nlet parsedData = {};\n\nif (url) {\n  // Check if GitHub\n  if (url.includes('github.com') || url.includes('gitlab.com') || url.includes('bitbucket.org')) {\n    sourceType = 'github';\n    const parts = url.split('/');\n    parsedData = {\n      url: url,\n      owner: parts[3] || '',\n      repo: parts[4] || '',\n      branch: 'main',\n      platform: url.includes('gitlab') ? 'gitlab' : url.includes('bitbucket') ? 'bitbucket' : 'github'\n    };\n  }\n  // Check if website\n  else if (url.startsWith('http://') || url.startsWith('https://')) {\n    sourceType = 'website';\n    // Manual parsing to avoid new URL() issue\n    const protocol = url.split('://')[0];\n    const rest = url.split('://')[1];\n    const hostname = rest.split('/')[0];\n    const path = rest.substring(hostname.length) || '/';\n    \n    parsedData = {\n      url: url,\n      domain: hostname,\n      path: path,\n      scheme: protocol\n    };\n  }\n}\n\n// Return classification\nreturn items.map(item => ({\n  json: {\n    sourceType: sourceType,\n    originalUrl: url,\n    parsedData: parsedData,\n    timestamp: new Date().toISOString()\n  }\n}));"
+            },
+            "id": "classify-input",
+            "name": "Classify Input",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json.sourceType}}",
+                            "value2": "github"
+                        }
+                    ]
+                }
+            },
+            "id": "is-github",
+            "name": "Is GitHub?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                650,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json.sourceType}}",
+                            "value2": "website"
+                        }
+                    ]
+                }
+            },
+            "id": "is-website",
+            "name": "Is Website?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                650,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "url": "http://host.docker.internal:8000/api/v1/ingest/url",
+                "authentication": "none",
+                "requestMethod": "POST",
+                "jsonParameters": true,
+                "options": {
+                    "timeout": 30000
+                },
+                "bodyParametersJson": "={\n  \"url\": \"{{$json.originalUrl}}\",\n  \"source_type\": \"github\"\n}"
+            },
+            "id": "ingest-github",
+            "name": "Ingest GitHub Repo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                850,
+                100
+            ]
+        },
+        {
+            "parameters": {
+                "url": "http://host.docker.internal:8000/api/v1/ingest/url",
+                "authentication": "none",
+                "requestMethod": "POST",
+                "jsonParameters": true,
+                "options": {
+                    "timeout": 30000
+                },
+                "bodyParametersJson": "={\n  \"url\": \"{{$json.originalUrl}}\",\n  \"source_type\": \"website\"\n}"
+            },
+            "id": "ingest-website",
+            "name": "Ingest Website",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Wait for ingestion to complete\nconst sourceId = items[0].json.source_id;\nconst maxAttempts = 60; // 5 minutes max\nconst delayMs = 5000; // Check every 5 seconds\n\nlet status = 'pending';\nlet attempts = 0;\n\nwhile (status === 'pending' || status === 'processing') {\n  if (attempts >= maxAttempts) {\n    throw new Error('Ingestion timeout');\n  }\n  \n  // Wait\n  await new Promise(resolve => setTimeout(resolve, delayMs));\n  \n  // Check status\n  const response = await $http.request({\n    url: `http://host.docker.internal:8000/api/v1/ingest/status/${sourceId}`,\n    method: 'GET'\n  });\n  \n  status = response.status;\n  attempts++;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    finalStatus: status,\n    attempts: attempts,\n    completedAt: new Date().toISOString()\n  }\n}));"
+            },
+            "id": "wait-completion",
+            "name": "Wait for Completion",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "url": "http://host.docker.internal:8000/api/v1/repo/={{$json.source_id}}",
+                "authentication": "none",
+                "requestMethod": "GET",
+                "options": {}
+            },
+            "id": "get-repo-details",
+            "name": "Get Repository Details",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1250,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Trigger code analysis for GitHub repos\nconst sourceId = items[0].json.sourceId;\nconst analysisType = items[0].json.analysisType;\n\n// Call analysis endpoint (this would be a custom endpoint you create)\ntry {\n  const response = await $http.request({\n    url: `http://host.docker.internal:8000/api/v1/analysis/trigger`,\n    method: 'POST',\n    body: {\n      source_id: sourceId,\n      analysis_type: analysisType\n    }\n  });\n  \n  return items.map(item => ({\n    json: {\n      ...item.json,\n      analysisTriggered: true,\n      analysisResponse: response\n    }\n  }));\n} catch (error) {\n  return items.map(item => ({\n    json: {\n      ...item.json,\n      analysisTriggered: false,\n      error: error.message\n    }\n  }));\n}"
+            },
+            "id": "trigger-analysis",
+            "name": "Trigger Code Analysis",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                1850,
+                100
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Generate embeddings for the ingested content\nconst sourceId = items[0].json.sourceId;\n\ntry {\n  const response = await $http.request({\n    url: `http://host.docker.internal:8000/api/v1/embeddings/generate`,\n    method: 'POST',\n    body: {\n      source_id: sourceId\n    }\n  });\n  \n  return items.map(item => ({\n    json: {\n      ...item.json,\n      embeddingsGenerated: true,\n      embeddingStats: response\n    }\n  }));\n} catch (error) {\n  return items.map(item => ({\n    json: {\n      ...item.json,\n      embeddingsGenerated: false,\n      error: error.message\n    }\n  }));\n}"
+            },
+            "id": "generate-embeddings",
+            "name": "Generate Embeddings",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                2050,
+                100
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Build knowledge graph relationships\nconst sourceId = items[0].json.sourceId;\n\ntry {\n  const response = await $http.request({\n    url: `http://host.docker.internal:8000/api/v1/graph/build`,\n    method: 'POST',\n    body: {\n      source_id: sourceId\n    }\n  });\n  \n  return items.map(item => ({\n    json: {\n      ...item.json,\n      graphBuilt: true,\n      graphStats: response\n    }\n  }));\n} catch (error) {\n  return items.map(item => ({\n    json: {\n      ...item.json,\n      graphBuilt: false,\n      error: error.message\n    }\n  }));\n}"
+            },
+            "id": "build-graph",
+            "name": "Build Knowledge Graph",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                2250,
+                100
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Handle errors gracefully\nconst error = items[0].json.error || 'Unknown error';\nconst sourceId = items[0].json.sourceId;\n\n// Log error\nconsole.error('Ingestion Error:', error);\n\n// Try to update source status to failed\ntry {\n  await $http.request({\n    url: `http://host.docker.internal:8000/api/v1/repo/${sourceId}`,\n    method: 'PATCH',\n    body: {\n      status: 'failed',\n      error: error\n    }\n  });\n} catch (e) {\n  console.error('Failed to update status:', e);\n}\n\nreturn items.map(item => ({\n  json: {\n    success: false,\n    error: error,\n    sourceId: sourceId,\n    timestamp: new Date().toISOString()\n  }\n}));"
+            },
+            "id": "handle-error",
+            "name": "Handle Error",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                2450,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook Trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Classify Input",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Classify Input": {
+            "main": [
+                [
+                    {
+                        "node": "Is GitHub?",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Is Website?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is GitHub?": {
+            "main": [
+                [
+                    {
+                        "node": "Ingest GitHub Repo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "Is Website?": {
+            "main": [
+                [
+                    {
+                        "node": "Ingest Website",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Respond Error",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Ingest GitHub Repo": {
+            "main": [
+                [
+                    {
+                        "node": "Wait for Completion",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Ingest Website": {
+            "main": [
+                [
+                    {
+                        "node": "Wait for Completion",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Wait for Completion": {
+            "main": [
+                [
+                    {
+                        "node": "Get Repository Details",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Repository Details": {
+            "main": [
+                [
+                    {
+                        "node": "Analyze Ingested Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Analyze Ingested Data": {
+            "main": [
+                [
+                    {
+                        "node": "Needs Analysis?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Needs Analysis?": {
+            "main": [
+                [
+                    {
+                        "node": "Trigger Code Analysis",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Notify Completion",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Trigger Code Analysis": {
+            "main": [
+                [
+                    {
+                        "node": "Generate Embeddings",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Embeddings": {
+            "main": [
+                [
+                    {
+                        "node": "Build Knowledge Graph",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Build Knowledge Graph": {
+            "main": [
+                [
+                    {
+                        "node": "Notify Completion",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Notify Completion": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Handle Error": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "createdAt": "2024-01-01T00:00:00.000Z",
+            "updatedAt": "2024-01-01T00:00:00.000Z",
+            "id": "1",
+            "name": "AMKIP"
+        }
+    ],
+    "triggerCount": 0,
+    "versionId": "1"
+}

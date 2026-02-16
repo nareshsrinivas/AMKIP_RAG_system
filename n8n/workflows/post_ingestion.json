@@ -1,0 +1,107 @@
+{
+    "name": "AMKIP Post-Ingestion Orchestration",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "amkip-post-ingest",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "id": "webhook-trigger",
+            "name": "Webhook Trigger (Post-Ingest)",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "webhookId": "amkip-post-ingest"
+        },
+        {
+            "parameters": {
+                "functionCode": "// Extract source_id from backend payload\nconst input = items[0].json;\nconst sourceData = input.body || input;\n\nreturn items.map(item => ({\n  json: {\n    source_id: sourceData.source_id,\n    source_type: sourceData.source_type,\n    timestamp: new Date().toISOString()\n  }\n}));"
+            },
+            "id": "extract-data",
+            "name": "Extract Source Data",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "http://host.docker.internal:8000/api/v1/analysis/trigger",
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "source_id",
+                            "value": "={{$json.source_id}}"
+                        },
+                        {
+                            "name": "analysis_type",
+                            "value": "full_scan"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "trigger-analysis",
+            "name": "Trigger Code Analysis",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "content": "Processing Complete for Source ID: {{$json.source_id}}",
+                "height": 100,
+                "width": 300
+            },
+            "id": "success-msg",
+            "name": "Respond Success",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook Trigger (Post-Ingest)": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Source Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Source Data": {
+            "main": [
+                [
+                    {
+                        "node": "Trigger Code Analysis",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Trigger Code Analysis": {
+            "main": [
+                []
+            ]
+        }
+    }
+}

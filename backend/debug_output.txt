@@ -1,0 +1,5 @@
+Debugging n8n Webhook...
+Target URL: http://localhost:5678/webhook/amkip-ingest
+
+--- Test 1: POST Request (No Redirects) ---
+CRITICAL ERROR: HTTPConnectionPool(host='localhost', port=5678): Read timed out. (read timeout=5)

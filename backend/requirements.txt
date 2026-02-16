@@ -1,0 +1,78 @@
+# FastAPI Core
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+qdrant-client
+python-multipart
+
+# Async & HTTP
+httpx
+aiofiles
+asyncio
+
+# Database
+asyncpg==0.29.0
+sqlalchemy==2.0.25
+alembic==1.13.1
+psycopg2-binary
+pgvector
+
+# LangChain & LangGraph
+langchain
+langchain-community
+langchain-openai
+langgraph
+langsmith
+
+# Embeddings (Free tier options)
+sentence-transformers
+transformers
+torch
+
+# Web Scraping
+playwright
+beautifulsoup4
+lxml
+html2text
+
+# GitHub
+gitpython
+pygithub
+
+# Code Analysis
+tree-sitter
+tree-sitter-python
+tree-sitter-javascript
+bandit
+pylint
+radon
+
+# File Processing
+python-magic
+pypdf
+python-docx
+pandas
+openpyxl
+
+# Auth & Security
+python-jose[cryptography]
+passlib[bcrypt]
+python-dotenv
+bcrypt
+
+# Monitoring & Logging
+prometheus-client
+python-json-logger
+
+# Testing
+pytest
+pytest-asyncio
+pytest-cov
+
+# Utilities
+tenacity
+tqdm
+redis 
+celery
+pgvector
